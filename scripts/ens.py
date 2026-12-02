@@ -18,6 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import ens_explain as explain
+
 try:
     import numpy as np
 except ImportError:  # pragma: no cover
@@ -151,6 +153,8 @@ class Data:
             pos = str(cfg.get("positive", labels[-1]))
             if len(labels) != 2 or pos not in labels:
                 raise Fail(f"{tpath.name}: a binary task needs exactly two labels in y (found {labels[:6]})")
+            self.positive_label = pos
+            self.negative_label = next(label for label in labels if label != pos)
             self.y = np.array([1.0 if v == pos else 0.0 for v in ycol])
         else:
             names = [c[2:] for c in self.classes]
@@ -630,6 +634,7 @@ def cmd_blend(a):
     out = [f"Project {proj.name}: {task}, metric {metric} ({direction(cfg)}), split {cfg['split']}, "
            f"{M} members, {len(d.ids)} rows, {len(d.folds)} folds.",
            f"Smallest gain worth having (min_gain, set in ensemble.json): {mg}", ""]
+    note = explain.Explanation(out, a.brief)
     MIN_GAIN[0] = mg
     P = {m: cross_fit(d, m) for m in FITTERS}
     F = {m: fold_scores(d, P[m]) for m in FITTERS}
@@ -692,12 +697,34 @@ def cmd_blend(a):
     _, order = greedy(task, metric, d.y, d.S)
     out.append("\nSize curve (greedy, fitted and scored on the same rows, so optimistic):\n")
     out.append(table(["picks", "added", "score"], [(i + 1, d.members[k], fmt(s)) for i, (k, s) in enumerate(order)]))
+    note.add(f"These {len(order)} picks were fitted and checked on the same {len(d.y)} rows: "
+             "the scores are optimistic and should not be quoted as evidence on new data.",
+             "Greedy selection adds the member that improves the current score most, with "
+             "replacement: the same model can be picked again. Weight is pick count / total picks.")
+    for k in sorted({k for k, _ in order}):
+        count = sum(pick == k for pick, _ in order)
+        note.add(f"Size-curve recipe: {d.members[k]} picked {count} of {len(order)} times; "
+                 f"weight {count}/{len(order)} = {count / len(order):.1%}. "
+                 "This curve may differ from the chosen recipe above.")
     lock = {"method": chosen, "members": d.members, "weights": [round(float(x), 6) for x in w],
             "baseline": baseline, "metric": metric, "min_gain": mg}
     lock["sha"] = hashlib.sha256(json.dumps(lock, sort_keys=True).encode()).hexdigest()[:12]
     lock["dev_gain"] = round(gains[chosen], 6)
     (proj / "ensemble.lock.json").write_text(json.dumps(lock, indent=2) + "\n")
     out.append(f"\nWrote ensemble.lock.json (recipe {lock['sha']}). ./ens verdict scores exactly this recipe on the holdout.")
+    if not a.brief:
+        ledger_path = proj / "holdout-ledger.json"
+        try:
+            prior_runs = len(json.loads(ledger_path.read_text())) if ledger_path.exists() else 0
+        except (OSError, ValueError, TypeError):
+            prior_runs = None
+        note.add(f"Recipe {lock['sha']} is now frozen, before the next holdout scoring step. "
+                 "This step fits on development rows only; a lock cannot certify earlier data use.")
+        if prior_runs is None:
+            note.add("The earlier holdout-run count could not be read; do not assume this holdout is untouched.")
+        else:
+            note.add(f"The ledger records {prior_runs} earlier holdout run(s). "
+                     "If holdout results shaped this choice, confirm it on fresh data.")
     used = [m for m, x in zip(d.members, w) if x > 0]
     if chosen != "single":
         out.append("Members to keep: " + ", ".join(used) + ". Not needed: "
@@ -727,10 +754,14 @@ def cmd_verdict(a):
     ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else []
     earlier = sorted({e["sha"] for e in ledger if e["sha"] != lock["sha"]})
     out = [f"Holdout: {len(d.ids)} rows. Recipe {lock['sha']}: {LABEL[lock['method']]}. Baseline: {lock['baseline']}."]
+    note = explain.Explanation(out, a.brief)
     if earlier:
         out.append(f"WARN  This holdout has already scored {len(earlier)} other recipe(s) ({', '.join(earlier)}). "
                    "Choosing between recipes\n      on holdout scores is model selection. This number is no longer "
                    "an untouched estimate. Get fresh data\n      before you claim it (rule 13).")
+    if not a.brief:
+        note.add(*explain.lock_reading(lock['sha'], len(ledger)))
+        note.add(*explain.holdout_context(d, proj))
     base = d.S[d.members.index(lock["baseline"])]
     ens = blend(d.S, lock["weights"])
     sb, se = score(metric, task, d.y, base), score(metric, task, d.y, ens)
@@ -741,22 +772,37 @@ def cmd_verdict(a):
         rows = rows[:1]
     rows = [r + tuple(fmt(score(m, task, d.y, p)) for m in extra) for r, p in zip(rows, (base, ens))]
     out.append("\n" + table(hdr, rows))
+    if not a.brief:
+        systems = [(name, p, {m: score(m, task, d.y, p) for m in METRICS[task]})
+                   for (name, *_), p in zip(rows, (base, ens))]
+        note.add(*explain.metric_reading(d, systems))
+        note.add(*explain.errors(d, systems))
     result = {"sha": lock["sha"], "date": datetime.date.today().isoformat(), "baseline": sb, "ensemble": se}
     if lock["method"] == "single":
         out.append("\nVERDICT: NO ENSEMBLE. The locked recipe is the single model; the number above is its holdout score.")
+        note.add(*explain.verdict_reading("NO ENSEMBLE", metric, mg))
+        if not a.brief and task == "binary":
+            error, bins = ece(d.y, base)
+            note.add(*explain.calibration_reading(lock['baseline'], base, error, bins))
         result["verdict"] = "no-ensemble"
     else:
         g = gain(metric, sb, se)
         lo, hi, how = bootstrap_gain(cfg, d.y, base, ens, d.group, a.boot)
         out.append(f"\nGain over the single model: {g:+.5f}  (95% interval {lo:+.5f} to {hi:+.5f}, paired bootstrap "
                    f"over {how}, {a.boot} draws)")
+        note.add(explain.decision_metric(metric))
         out.append(f"Gain seen in development: {lock['dev_gain']:+.5f}. Smallest gain worth having: {mg}.")
+        if not a.brief:
+            note.add(*explain.interval_reading(d, proj, g, lo, hi, a.boot, lock['dev_gain'], mg))
         if task == "binary":
-            eb, _ = ece(d.y, base)
+            eb, base_bins = ece(d.y, base)
             ee, bins = ece(d.y, ens)
             out.append(f"\nCalibration error (ECE, 10 bins): single {eb:.4f}, ensemble {ee:.4f}. Ensemble by bin:\n")
             out.append(table(["predicted", "rows", "mean predicted", "observed"],
                              [(f"{a_:.1f}-{b_:.1f}", n, f"{mp:.3f}", f"{ob:.3f}") for a_, b_, n, mp, ob in bins]))
+            if not a.brief:
+                note.add(*explain.calibration_reading(lock['baseline'], base, eb, base_bins))
+                note.add(*explain.calibration_reading("ensemble", ens, ee, bins))
             if ee > eb + 0.01:
                 out.append("Averaging has cost calibration. If anyone uses the probabilities, recalibrate the "
                            "combined output on data the\nensemble did not train on, and check again (rule 29).")
@@ -778,8 +824,12 @@ def cmd_verdict(a):
         else:
             v = "NOT SHOWN"
             out.append("\nVERDICT: NOT SHOWN. The interval includes zero. Ship the single model.")
+        if not a.brief:
+            count, unit = explain.units(d, proj)
+            note.add(*explain.verdict_reading(v, metric, mg, g, lo, hi, count, unit))
         result.update({"gain": g, "lo": lo, "hi": hi, "verdict": v})
     out.append("\nNot covered here: slices and subgroups, shifted data, and serving cost. See skills/build-ensemble/SKILL.md step 7.")
+    note.add(*explain.closing())
     text = "\n".join(out)
     print(text)
     ledger.append(result)
@@ -959,9 +1009,11 @@ def main(argv=None):
     p = sub.add_parser("blend")
     p.add_argument("project")
     p.add_argument("--method", choices=list(FITTERS))
+    p.add_argument("--brief", action="store_true", help="omit explanations; preserve the original report")
     p = sub.add_parser("verdict")
     p.add_argument("project")
     p.add_argument("--boot", type=int, default=2000)
+    p.add_argument("--brief", action="store_true", help="omit explanations; preserve the original report")
     p = sub.add_parser("lint")
     p.add_argument("path")
     p.add_argument("--ipynb", action="store_true")

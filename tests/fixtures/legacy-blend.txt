@@ -1,0 +1,44 @@
+Project p: binary, metric logloss (lower is better), split kfold, 4 members, 120 rows, 5 folds.
+Smallest gain worth having (min_gain, set in ensemble.json): 0.003
+
+Each fold is blended with a recipe fitted on the other folds.
+
+candidate                     fold mean  gain vs single  sd of gain  folds won  p (corrected t)
+----------------------------  ---------  --------------  ----------  ---------  ---------------
+best single model             0.67820
+equal-weight average of all   0.52614    +0.15206        0.05711     5/5        0.017
+equal-weight average, pruned  0.50765    +0.17055        0.07033     5/5        0.022
+learned weights               0.52499    +0.15321        0.05776     5/5        0.017
+greedy selection              0.52968    +0.14852        0.05018     5/5        0.012
+
+These are tuning diagnostics, not independent evidence: the base models' own tuning has seen these rows,
+and you are about to choose a recipe with them. The independent number comes from ./ens verdict.
+
+Chosen: equal-weight average of all, because forced with --method mean.
+Baseline to beat on the holdout: c (best single member on all out-of-fold rows).
+
+member  weight
+------  ------
+a       0.250
+b       0.250
+c       0.250
+d       0.250
+
+Member removal (equal-weight average of all 4: 0.51359):
+
+drop  score without it  what it adds
+----  ----------------  ------------  -----
+a     0.50985           -0.00374      hurts
+b     0.53292           +0.01933      helps
+c     0.55104           +0.03745      helps
+d     0.50448           -0.00911      hurts
+
+Size curve (greedy, fitted and scored on the same rows, so optimistic):
+
+picks  added  score
+-----  -----  -------
+1      c      0.57060
+2      b      0.49490
+
+Wrote ensemble.lock.json (recipe f05f98b79077). ./ens verdict scores exactly this recipe on the holdout.
+Members to keep: a, b, c, d. Not needed: none.

@@ -10,7 +10,7 @@ These are ensembles of predictive models (bagging, boosting, blending, stacking,
 - The suggestions are rules of thumb from the shape of the data. The agent, or you, edits the list with what the tool cannot know: the domain, better features, limits on serving.
 - An ensemble helps only when competent models make different mistakes. Most that disappoint were not badly combined; they were badly evaluated.
 - Each model's predictions are saved as CSV files keyed by row id (`build` writes them; models from any other library can be added by hand). `./ens` checks them, shows whether the models make the same mistakes, compares the best single model with a plain average, a pruned average and learned weights, says which members to keep, locks one recipe, and scores it once on a holdout nothing has touched.
-- The answer is one of three words: **KEEP**, **TOO SMALL** or **NOT SHOWN**. Anything but KEEP means ship the single model.
+- The answer is **KEEP**, **TOO SMALL**, **NOT SHOWN**, or **NO ENSEMBLE** when the locked recipe is a single model. Anything but KEEP defaults to the single model; this comparison does not establish that it is good enough to deploy.
 - You decide the smallest gain worth having (`min_gain`) before any ensemble score exists. The tool will not run without it.
 
 ## Get started
@@ -63,6 +63,68 @@ If you already have trained models and only want them judged:
 ```
 
 Needs Python 3.9 or newer and numpy. `profile`, `suggest`, `build` and `demo` also need pandas and scikit-learn. The evaluation commands read CSV, so models from any library can be added.
+
+## How to read the report
+
+`blend` and `verdict` explain their output by default, both in the terminal and in
+the fenced report in `RECORD.md`. Every added line starts with two spaces and `> `.
+`./ens blend <project> --brief` and `./ens verdict <project> --brief` retain the
+original output exactly; filtering with `grep -v '^  > '` removes just the new
+lines. Existing metric tables and `VERDICT:` lines are unchanged.
+
+The deciding measure comes from `metric` in `ensemble.json` (binary defaults to
+log loss). Positive gain always means improvement, including when lower scores
+are better. Accuracy uses scores **at or above 0.5** as positive. The report names
+the labels, counts the holdout's groups, and describes what the bootstrap redraws:
+whole groups when IDs are supplied, otherwise consecutive blocks for time splits,
+otherwise rows. It uses the group column name from `profile.json` when available.
+
+For the supplied AUC example, 175 of 224 rows are positive (78.1%). A constant
+model calling everything positive already gets 175 right. Its reference scores
+are AUC 0.5, Brier 0.1709 and log loss 0.5253. These use the holdout's own positive
+rate; they describe a reference, not a fitted model ready for deployment.
+
+| System | AUC | Accuracy at 0.5 | Sorting: share of gap to perfect | Calls: share of gap to perfect |
+|---|---:|---:|---:|---:|
+| cnn | 0.90694 | 182/224 (81.25%) | 81% | net 7/49 (14%) |
+| ensemble | 0.92023 | 199/224 (88.84%) | 84% | net 24/49 (49%) |
+
+Brier is average squared probability error; log loss penalizes confident wrong
+scores more heavily. Relative to their constant-score references, cnn closes 20%
+and 15% of those gaps to zero error, and the ensemble closes 30% and 23%.
+The cutoff flag fires for cnn because 14% is less than half of 81%; it does not
+fire for the ensemble. This suggests reviewing the cutoff or probability accuracy
+on development data. It does not choose a cutoff on the holdout.
+
+The deciding AUC gain is **+0.01329**, above the preset 0.01 minimum, but its
+95% interval runs from **0.01592 worse to 0.04464 better**. Hence **NOT SHOWN**:
+the comparison has not established added value from the extra models. The earlier
+development gain of +0.01155 offers mild reassurance, not a narrower holdout range.
+The interval gives a rough 5×/11× sample-size guide for approximately 50%/80%
+chances of clearing zero, assuming the same true gain and comparable independent
+sampling units. It is not a guarantee of KEEP. The example supplies no group IDs;
+its group count cannot be inferred from 224 rows.
+
+The ensemble's ECE of 0.1775 is a row-weighted average of gaps between bin mean
+scores and observed positive rates. Its lowest eligible bin averages 0.369 with
+0 of 12 positives; the highest averages 0.841 with 60 of 60 positives. The
+row-weighted pattern is scores squeezed toward the middle (too timid). Actual
+score extrema and individual error counts require the raw predictions; the tool
+uses those rather than inferring them from this rounded example.
+
+**KEEP** requires observed gain at least `min_gain` and an interval above zero.
+**TOO SMALL** has a positive gain and interval but misses the minimum.
+**NOT SHOWN** is every other ensemble outcome, including a range entirely below
+zero; the unchanged legacy verdict line says “includes zero,” while the new
+explanation reports the actual endpoints. **NO ENSEMBLE** reports one locked
+model without testing a combination. None certifies deployment readiness.
+
+The size curve reuses development rows for fitting and scoring, so it is
+optimistic. Greedy picks allow repeats; a member picked twice in three picks gets
+weight 2/3. A lock freezes weights for the next scoring step but cannot certify
+that the holdout was never used before; read its ledger warning. Check subgroups,
+changed data and serving costs separately. Do not tweak and rerun the holdout or
+change the deciding measure after seeing its results.
 
 ## What is in the folder
 

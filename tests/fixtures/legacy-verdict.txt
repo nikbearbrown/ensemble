@@ -1,0 +1,30 @@
+Holdout: 120 rows. Recipe f05f98b79077: equal-weight average of all. Baseline: c.
+
+system           logloss  brier    auc      accuracy
+---------------  -------  -------  -------  --------
+c (single)       0.54430  0.18603  0.81046  0.71667
+ensemble (mean)  0.46757  0.15082  0.88008  0.77500
+
+Gain over the single model: +0.07673  (95% interval -0.01009 to +0.18142, paired bootstrap over whole groups, 200 draws)
+Gain seen in development: +0.15205. Smallest gain worth having: 0.003.
+
+Calibration error (ECE, 10 bins): single 0.1291, ensemble 0.1050. Ensemble by bin:
+
+predicted  rows  mean predicted  observed
+---------  ----  --------------  --------
+0.0-0.1    7     0.063           0.000
+0.1-0.2    13    0.161           0.000
+0.2-0.3    9     0.251           0.000
+0.3-0.4    15    0.351           0.200
+0.4-0.5    22    0.452           0.409
+0.5-0.6    16    0.552           0.438
+0.6-0.7    12    0.652           0.667
+0.7-0.8    9     0.760           0.889
+0.8-0.9    15    0.841           0.933
+0.9-1.0    2     0.980           1.000
+
+The ensemble serves 4 models in place of 1. No costs are recorded in ensemble.json; measure latency and memory end to end before deciding.
+
+VERDICT: NOT SHOWN. The interval includes zero. Ship the single model.
+
+Not covered here: slices and subgroups, shifted data, and serving cost. See skills/build-ensemble/SKILL.md step 7.

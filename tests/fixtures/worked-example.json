@@ -1,0 +1,21 @@
+{
+  "note": "User-provided aggregate example, not raw predictions. No group IDs, group count, baseline error breakdown or actual score extrema were supplied. Tests never infer those from these summaries.",
+  "rows": 224,
+  "positives": 175,
+  "baseline": "cnn",
+  "scores": {
+    "cnn (single)": {"auc": 0.90694, "logloss": 0.44435, "brier": 0.13610, "accuracy": 0.81250},
+    "ensemble": {"auc": 0.92023, "logloss": 0.40287, "brier": 0.11898, "accuracy": 0.88839}
+  },
+  "gain": 0.01329,
+  "lo": -0.01592,
+  "hi": 0.04464,
+  "boot": 2000,
+  "dev_gain": 0.01155,
+  "min_gain": 0.01,
+  "verdict": "NOT SHOWN",
+  "ece": {"cnn": 0.1802, "ensemble": 0.1775},
+  "bins": [[0.3, 0.4, 12, 0.369, 0.000], [0.4, 0.5, 26, 0.446, 0.269],
+           [0.5, 0.6, 27, 0.564, 0.741], [0.6, 0.7, 33, 0.659, 0.788],
+           [0.7, 0.8, 66, 0.754, 0.939], [0.8, 0.9, 60, 0.841, 1.000]]
+}

@@ -70,9 +70,53 @@ These scores are diagnostics. The base models, the member list and the recipe ha
 
 - **KEEP**: the gain is at least `min_gain` and its interval is above zero.
 - **TOO SMALL**: real, but under the bar the user set.
-- **NOT SHOWN**: the interval includes zero.
+- **NOT SHOWN**: the remaining ensemble outcomes, usually an interval spanning zero, but also an entirely negative interval. The legacy verdict line remains unchanged; read the actual endpoints and the new explanation.
+- **NO ENSEMBLE**: the locked recipe is one model; no combination gain was tested.
 
 Anything but KEEP means the single model ships. Do not go back, change the recipe and run `verdict` again to see if it passes: the ledger will show it, and the second number is not an untouched estimate. If the recipe must change after the holdout was opened, say so and get fresh rows to confirm.
+
+### How to read the report
+
+Explanations are on by default in the terminal and `RECORD.md`. Each added line
+starts with `  > `; `--brief` on `blend` or `verdict`, or filtering output with
+`grep -v '^  > '`, preserves the original report. Do not reinterpret the
+`VERDICT:` line in isolation. The deciding metric is the configured `metric`,
+not whichever displayed score looks best. Binary accuracy counts scores >= 0.5
+as positive; errors and labels in the report come from the actual rows.
+
+Worked example: of 224 holdout rows, 175 are positive (78.1%). Calling everything
+positive already gets 175 right. cnn gets 182 right: net 7 of the remaining 49
+possible correct calls, or 14% of the gap to perfect. The ensemble gets 199 right:
+net 24 of 49, or 49%. Their AUCs, 0.90694 and 0.92023, close 81% and 84% of the
+sorting gap from chance (0.5) to perfect (1). cnn's 14% is less than half its 81%,
+so the report flags its cutoff for development-data review; the ensemble is not
+flagged. Do not tune either cutoff on the holdout.
+
+The constant-score Brier reference is 0.1709 and log-loss reference is 0.5253;
+cnn closes 20%/15% of these gaps to zero error and the ensemble 30%/23%. These
+references use the holdout positive rate, not a model fitted for deployment.
+The deciding AUC gain +0.01329 exceeds the fixed 0.01 minimum, but its range is
+0.01592 worse to 0.04464 better: **NOT SHOWN**, meaning added value is not
+established. It does not establish that cnn is adequate. Development gain
++0.01155 is an earlier comparison, not extra evidence narrowing this interval.
+
+A rough normal approximation to this interval yields about 5×/11× as many
+independent sampling units for roughly 50%/80% chances of an interval above zero
+if the true gain stays the same. That is not a guarantee of KEEP. Read the actual
+unit: groups take precedence over time blocks, otherwise rows. No group count is
+provided for this example; never substitute its 224 rows for a patient count.
+
+The ensemble ECE 0.1775 averages absolute gaps between bin mean scores and actual
+positive rates, weighting by row count. The eligible endpoint bins score about
+0.369 with 0/12 positives and 0.841 with 60/60 positives. Weighted across each
+side of 0.5, scores look squeezed toward the middle (too timid). Error counts and
+actual score minima/maxima require raw predictions, not rounded bin endpoints.
+
+The size curve is optimistic because it fits and scores on the same rows. Repeat
+greedy picks become proportional weights (two of three picks means weight 2/3),
+and its recipe may differ from the selected recipe. A frozen recipe cannot prove
+the holdout was untouched before locking; check the ledger. Never rerun tweaked
+recipes on the same holdout until the answer changes, or switch the deciding metric.
 
 ## 7. What the tool does not cover
 

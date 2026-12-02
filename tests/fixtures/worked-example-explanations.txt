@@ -1,0 +1,35 @@
+  > Supplied example: 224 rows, 175 positive and 49 negative. Group IDs and the number of
+  > resampling units were not supplied; no group count is inferred here.
+  > Reference system | accuracy | AUC     | Brier   | log loss
+  > do-nothing       | 0.78125  | 0.50000 | 0.17090 | 0.52532
+  > AUC (sorting): for a random positive/negative pair, how often the positive scores higher,
+  > counting ties half; chance is 0.5, perfect is 1, with no cutoff.
+  > Accuracy: share of correct calls; scores >= 0.5 count as 'positive' (positive), scores below
+  > 0.5 as 'negative' (negative).
+  > Brier: average squared gap between score and truth (positive=1, negative=0); lower is
+  > better, perfect is 0.
+  > Log loss: average penalty for the probability assigned to the true answer; unlike Brier,
+  > confident wrong scores cost much more. Lower is better, perfect is 0.
+  > How far each system gets from do-nothing to perfect (negative means below the floor):
+  > cnn (single): AUC 81% of the way (40.7 of 50 percentage points); accuracy 14% (net 7 of 49
+  > possible extra correct calls).
+  > cnn (single): Brier 20% of the way (0.03480 of 0.17090); log loss 15% (0.08097 of 0.52532).
+  > ensemble: AUC 84% of the way (42.0 of 50 percentage points); accuracy 49% (net 24 of 49
+  > possible extra correct calls).
+  > ensemble: Brier 30% of the way (0.05192 of 0.17090); log loss 23% (0.12245 of 0.52532).
+  > The gain above is in AUC, pairwise sorting, the measure fixed for this decision. Accuracy is
+  > reference only and does not decide this verdict.
+  > NOT SHOWN: this comparison does not establish added value from the ensemble. Its auc gain is
+  > 0.01329 better, with a range from 0.01592 worse to 0.04464 better. Extra complexity has not
+  > earned its place under the fixed decision rule, so the simpler model is the default.
+  > Rough sample-size guide from this range: typical estimation error about 0.0154. If the true
+  > gain stays 0.01329, about 5x as many independent resampling units as this holdout gives a
+  > 50% (coin-flip) chance of a range above zero, and 11x about 80%.
+  > This is a rough normal-shape approximation assuming comparable new data and uncertainty
+  > shrinking with the square root of sample size; no guarantee, and clearing zero alone does
+  > not ensure the minimum gain is met.
+  > This compares the ensemble with the single model only; it does not establish that the single
+  > model is good enough to use. Compare with the do-nothing reference where shown and check the
+  > costs of its errors.
+  > Ensemble: scores are squeezed toward the middle (too timid); row-weighted actual-minus-score
+  > gaps below 0.5 -0.238, at/above 0.5 +0.166.
